@@ -141,3 +141,9 @@
 - "Sent" ≠ delivered: Amazon silently drops mail from unapproved senders, so the reader UI now says "Sent to your Kindle" and names the fix, rather than "On your Kindle".
 - Verifying UI without touching prod: Playwright `context.route('http://bh.test/**')` serves `public/` plus mocked `/api/*` JSON. It is safe, fast, and covers both themes and phone widths. Driving the live admin with a cached `cloudflared access token` cookie also works read-only, if every non-GET request is aborted in a route guard.
 
+
+## 2026-12-06 — manual ePUB upload
+- Library is derived from history `download` entries, so an upload = write the file to storage + `history.logDownload({mode:'upload'})`; tags, Send, reader shelf, owned-book watch-closing all work with no changes.
+- Raw-body upload (`express.raw` on the one route, name in the query) avoided a multipart dependency; the global `express.json` 64kb limit only applies to JSON types.
+- OPF `dc:description` is usually entity-escaped HTML (sometimes double-escaped `&amp;amp;`): decode, strip tags, decode `&amp;` again.
+- Duplicate check must use the injected store's presence (not the global Library loader), or tests/fakes disagree with prod.

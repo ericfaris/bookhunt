@@ -16,6 +16,7 @@ const covers = require('../covers');
 const coverstore = require('../coverstore');
 const storage = require('../storage');
 const delivery = require('../delivery');
+const upload = require('../upload');
 
 const router = express.Router();
 
@@ -35,6 +36,28 @@ router.get('/api/library', async (_req, res) => {
   const store = booktags.readStore();
   res.json({ books: booktags.attachTags(books, store), allTags: booktags.allTags(store) });
 });
+
+// Upload an ePUB you fetched yourself (the non-premium/manual download route).
+// Body is the raw file (no multipart dependency); the name rides in ?name=.
+// The app reads the ePUB's own metadata, files it as "Title [Author].epub", and
+// fills in a cover + description (see src/upload.js). 409 = looks like a book
+// you already own — retry with ?force=1 to add it anyway.
+router.post(
+  '/api/library/upload',
+  express.raw({ type: () => true, limit: upload.MAX_UPLOAD_BYTES }),
+  async (req, res) => {
+    try {
+      const out = await upload.ingestEpub(req.body, {
+        originalName: typeof req.query.name === 'string' ? req.query.name : '',
+        force: req.query.force === '1',
+      });
+      res.status(out.status).json(out.body);
+    } catch (err) {
+      console.error('Library upload failed:', err);
+      res.status(500).json({ error: 'Upload failed. Please try again.' });
+    }
+  }
+);
 
 // Delete a library book: remove its file from disk (when safe + present) and
 // drop its download + correlated send entries from history. Tags for that file
@@ -219,7 +242,7 @@ router.post('/api/send', async (req, res) => {
     title: entry.title || (book && book.title) || '',
     author,
     cover: (book && book.cover) || entry.cover || null,
-    description: (book && book.description) || '',
+    description: (book && book.description) || entry.description || '',
     filename: entry.filename,
   };
   // Fill any missing cover/blurb so the email always has artwork + a synopsis

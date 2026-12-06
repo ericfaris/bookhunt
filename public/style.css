@@ -1553,3 +1553,8 @@ body.mega-open { overflow: hidden; }
   .mega-next { right: auto; left: calc(max(var(--space-5), env(safe-area-inset-left, 0px)) + 54px); }
   .mega-stage { padding-top: 5.5rem; }
 }
+
+/* --- Library: upload ePUB + blurb in the drawer --- */
+.lib-upload { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0 0 0.75rem; }
+.lib-upload .hint { margin: 0; }
+.lib-desc { margin: 0 0 0.5rem; color: var(--text-dim); font-size: 0.9rem; line-height: 1.45; max-width: 60ch; }

@@ -82,6 +82,16 @@ function tagText(xml, tag) {
   return m ? decodeEntities(m[1]) : '';
 }
 
+/** PURE: an OPF description is often entity-escaped HTML; reduce it to plain text. */
+function plainDescription(raw) {
+  return decodeEntities(
+    String(raw || '')
+      .replace(/<!\[CDATA\[|\]\]>/g, '')
+      .replace(/&lt;\/?(?:p|br|div|span|i|b|em|strong|a)\b[^&]*?&gt;/gi, ' ')
+      .replace(/<\/?(?:p|br|div|span|i|b|em|strong|a)\b[^>]*>/gi, ' ')
+  ).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Read the embedded metadata from an in-memory ePUB (ZIP) buffer.
  * Returns { ok, title, author, opfPath }. `ok` is false for anything that
@@ -113,6 +123,8 @@ function parseEpubBuffer(buf) {
     ok: true,
     title: tagText(xml, 'title'),
     author: tagText(xml, 'creator'),
+    // dc:description (plain text; '' when absent). Additive — older callers ignore it.
+    description: plainDescription((xml.match(/<(?:\w+:)?description\b[^>]*>([\s\S]*?)<\/(?:\w+:)?description>/i) || [])[1]),
     opfPath,
   };
 }
@@ -257,4 +269,5 @@ module.exports = {
   extractEntry,
   tagText,
   decodeEntities,
+  plainDescription,
 };

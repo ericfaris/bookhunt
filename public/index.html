@@ -117,6 +117,11 @@
         </div>
         <span id="libraryCount" class="page-count" aria-live="polite"></span>
       </header>
+      <div class="lib-upload">
+        <button id="libraryUploadBtn" class="ghost-btn" type="button">⬆ Upload ePUB</button>
+        <input id="libraryUploadInput" type="file" accept=".epub,application/epub+zip" multiple hidden />
+        <span id="libraryUploadStatus" class="hint" role="status" aria-live="polite"></span>
+      </div>
       <div class="page-toolbar library-search">
         <input id="librarySearch" type="search" placeholder="Search by title or author…"
                autocomplete="off" aria-label="Search library by title or author" />

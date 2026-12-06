@@ -49,6 +49,7 @@ function buildLibrary(entries, fileExists = () => true) {
         title: e.title || '',
         author: e.author || authorFromFilename(e.filename) || '',
         cover: e.cover || null,
+        description: e.description || '',
         filename: e.filename || '',
         savePath: e.savePath,
         url: e.url || null,
@@ -66,6 +67,7 @@ function buildLibrary(entries, fileExists = () => true) {
     // the newest entry is canonical, but covers/authors fill in where missing.
     if (!book.author && e.author) book.author = e.author;
     if (!book.cover && e.cover) book.cover = e.cover;
+    if (!book.description && e.description) book.description = e.description;
   }
 
   // 2. Attach sends. Prefer an exact downloadId match; fall back to filename for

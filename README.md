@@ -8,6 +8,8 @@ A self-hosted web app that searches the Mobilism ebook forum by title and/or aut
 
 ## Features
 
+- **Upload your own ePUB** — Library → "⬆ Upload ePUB" (multi-file). For books you downloaded by hand via the non-premium route: the app reads the ePUB's own title/author/description, files it as `Title [Author].epub`, adds a cover (the book's embedded cover, else a verified catalog cover, else a generated jacket) and a blurb (the ePUB's, else the catalog's), and warns before adding a book you already own. See `src/upload.js`.
+
 - **ePUB-only** — all other formats filtered out
 - **Archive unwrapping** — releases posted as a `.zip`/`.rar` are extracted; the inner `.epub` is pulled out and used for verification + sending (ZIP handled natively, RAR via `node-unrar-js`)
 - **Per-book selection** — in "Books by Author" posts, the target book's own section (its name or an abbreviation like `W:` for *Whistler*) is preferred over the first link, which is usually an all-books archive

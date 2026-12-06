@@ -96,10 +96,11 @@ function logSearch({ title, author, sort, resultCount }) {
  *  The title is cleaned at ingest (forum-topic artifacts like "(.ePUB)" /
  *  "… by Author" / leading "- " stripped) so the Library, reader shelf, and
  *  emails never show scraper noise. */
-function logDownload({ title, author, filename, savePath, url, mode, verified, size, cover }) {
+function logDownload({ title, author, filename, savePath, url, mode, verified, size, cover, description }) {
   const titles = require('./titles');
   const clean = titles.displayTitle({ title, author, filename });
   const fields = { title: clean, author, filename, savePath, url, mode, verified, size, cover };
+  if (description) fields.description = description;
   // Re-downloading the same file from the same link moments later (a second
   // click after sending) overwrote the same file — refresh the existing entry
   // instead of logging a duplicate "Downloaded" line. Keeping its id keeps any

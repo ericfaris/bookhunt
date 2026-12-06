@@ -703,6 +703,10 @@ function renderLibraryHits(books) {
   resultsEl.insertBefore(section, resultsEl.firstChild);
 }
 
+function bookModeLabel(book) {
+  return book.mode === 'standard' ? 'External' : book.mode === 'upload' ? 'Uploaded' : 'Premium';
+}
+
 function buildLibraryHitCard(book) {
   // Mutable cover slot — a catalog lookup fills it in when the record has none.
   const cover = el('div', { className: 'cover-slot' });
@@ -716,7 +720,7 @@ function buildLibraryHitCard(book) {
 
   const badges = el('div', { className: 'badges' }, [
     el('span', { className: 'badge own' }, '📚 In your library'),
-    el('span', { className: 'badge' }, book.mode === 'standard' ? 'External' : 'Premium'),
+    el('span', { className: 'badge' }, bookModeLabel(book)),
     book.verified ? el('span', { className: 'badge ok-badge' }, 'Verified ✓') : null,
   ]);
 
@@ -2117,6 +2121,47 @@ async function loadStatus() {
 const libraryList = $('#libraryList');
 const librarySearch = $('#librarySearch');
 const libraryCount = $('#libraryCount');
+
+// --- Upload ePUBs you downloaded by hand (non-premium route) -----------------
+// Server reads the ePUB's metadata and adds cover + description (src/upload.js).
+const uploadBtn = $('#libraryUploadBtn');
+const uploadInput = $('#libraryUploadInput');
+const uploadStatus = $('#libraryUploadStatus');
+async function postEpub(file, force) {
+  const url = '/api/library/upload?name=' + encodeURIComponent(file.name) + (force ? '&force=1' : '');
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/epub+zip' }, body: file });
+  let data = {};
+  try { data = await r.json(); } catch { /* non-JSON error */ }
+  return { status: r.status, data };
+}
+async function uploadEpubs(files) {
+  const list = [...files];
+  let added = 0;
+  const problems = [];
+  uploadBtn.disabled = true;
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i];
+    uploadStatus.textContent = `Uploading ${i + 1}/${list.length}: ${f.name}…`;
+    try {
+      let res = await postEpub(f, false);
+      if (res.status === 409 && await confirmDialog({
+        title: 'Add it again?',
+        message: (res.data.error || 'You already have this book.') + ' Add this file anyway?',
+        confirmLabel: 'Add anyway',
+      })) res = await postEpub(f, true);
+      if (res.status === 201) added++;
+      else if (res.status !== 409) problems.push(`${f.name}: ${res.data.error || 'upload failed'}`);
+    } catch {
+      problems.push(`${f.name}: upload failed`);
+    }
+  }
+  uploadBtn.disabled = false;
+  uploadInput.value = '';
+  uploadStatus.textContent = (added ? `Added ${added} book${added === 1 ? '' : 's'}. ` : '') + problems.join(' · ');
+  if (added) await openLibrary();
+}
+uploadBtn.addEventListener('click', () => uploadInput.click());
+uploadInput.addEventListener('change', () => { if (uploadInput.files.length) uploadEpubs(uploadInput.files); });
 // Books render a page at a time ("Show more"), so a big Library stays fast.
 const LIBRARY_PAGE = 60;
 let libraryLimit = LIBRARY_PAGE;
@@ -2493,7 +2538,7 @@ function renderLibraryBook(book) {
   // One merged metaline: format/verified pills, size, date, missing-file chip,
   // then tag pills. No 📦/📅 emoji — the values speak for themselves.
   const metaline = el('div', { className: 'lib-metaline' }, [
-    el('span', { className: 'badge' }, (book.mode === 'standard' ? 'External' : 'Premium')),
+    el('span', { className: 'badge' }, (bookModeLabel(book))),
     book.verified ? el('span', { className: 'badge ok-badge' }, 'Verified ✓') : null,
     book.size ? el('span', { className: 'lib-meta-bit' }, formatBytes(book.size)) : null,
     book.acquiredAt ? el('span', { className: 'lib-meta-bit' }, formatDate(book.acquiredAt)) : null,
@@ -2517,6 +2562,7 @@ function renderLibraryBook(book) {
 
   // Drawer: filename + tags editor + full history, revealed by the chevron.
   const drawer = el('div', { className: 'lib-drawer', hidden: true }, [
+    book.description ? el('p', { className: 'lib-desc' }, book.description) : null,
     book.filename && book.filename !== book.title
       ? el('div', { className: 'lib-filename hint' }, book.filename)
       : null,
