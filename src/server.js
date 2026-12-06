@@ -53,6 +53,9 @@ app.disable('x-powered-by');
 // Security headers (CSP, anti-clickjacking, no-sniff) on every response.
 app.use(security.securityHeaders);
 
+// Refuse encoded-slash / dot-dot paths up front (Access bypass-prefix ambiguity).
+app.use(security.rejectAmbiguousPaths);
+
 // Verify the Cloudflare Access JWT at the origin so the app FAILS CLOSED even if
 // someone reaches the tunnel directly or the Access policy is ever loosened.
 // No-op until CF_ACCESS_TEAM_DOMAIN + CF_ACCESS_AUD are set (see .env.example).

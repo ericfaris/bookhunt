@@ -229,6 +229,22 @@ function tokenFromHeaders(headers) {
 
 // Express middleware. No-op (but warns) when not configured, so local dev still
 // works; enforced and fail-closed once CF_ACCESS_TEAM_DOMAIN + CF_ACCESS_AUD set.
+// Reject ambiguous paths before anything else sees them. Cloudflare Access
+// matches its bypass apps (e.g. /reader) by raw path PREFIX, so
+// "/reader/..%2fapi/library" counts as /reader/* at the edge. Express doesn't
+// decode %2f, so it only 404s today, but any proxy/framework difference would
+// turn that into an Access bypass. Only the PATH is checked (query strings may
+// legitimately hold encoded slashes). No real route here needs an encoded
+// slash/backslash/dot-dot, nor a NUL byte.
+const AMBIGUOUS_PATH_RE = /%2f|%5c|%00|%2e%2e|%2e\.|\.%2e|(^|\/)\.\.(\/|$)|\\/i;
+function rejectAmbiguousPaths(req, res, next) {
+  const raw = String(req.originalUrl || req.url || '');
+  const q = raw.indexOf('?');
+  const pathOnly = q === -1 ? raw : raw.slice(0, q);
+  if (AMBIGUOUS_PATH_RE.test(pathOnly)) return res.status(400).type('text/plain').send('Bad request');
+  return next();
+}
+
 function cloudflareAccess() {
   if (!ACCESS_ENABLED) {
     console.warn(
@@ -362,6 +378,7 @@ function rateLimiter({ windowMs = 60_000, max = 120 } = {}) {
 
 module.exports = {
   securityHeaders,
+  rejectAmbiguousPaths,
   cloudflareAccess,
   isUpgradeAuthorized,
   rateLimiter,

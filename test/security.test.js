@@ -144,3 +144,29 @@ test('isForumUrl: rejects other hosts, look-alikes, and non-http schemes', () =>
   assert.equal(security.isForumUrl(''), false);
   assert.equal(security.isForumUrl(null), false);
 });
+
+test('rejectAmbiguousPaths: blocks encoded-slash / dot-dot / backslash / NUL paths, allows normal ones and query strings', () => {
+  const run = (url) => {
+    const res = mockRes();
+    res.type = function () { return this; };
+    res.send = function (b) { this.body = b; return this; };
+    let nexted = false;
+    security.rejectAmbiguousPaths({ originalUrl: url }, res, () => (nexted = true));
+    return { nexted, status: res.statusCode };
+  };
+  for (const bad of [
+    '/reader/..%2fapi/library', '/reader/%2e%2e/api/library', '/reader%2f..%2fapi', '/a/%2F/b',
+    '/reader/../api/library', '/x/..', '/x\\y', '/x%5Cy', '/x%00y', '/reader/%2E%2E%2Fapi', '/x/.%2e/y', '/x/%2e./y',
+  ]) {
+    const r = run(bad);
+    assert.equal(r.nexted, false, bad);
+    assert.equal(r.status, 400, bad);
+  }
+  for (const ok of [
+    '/', '/api/library', '/api/library/abc123/cover', '/reader/shelf', '/reader/cover?t=abc&id=1',
+    '/cover-image/lookup?title=a%2Fb&author=c', '/api/search?q=..%2f', '/assets/app.v1.2.js', '/some..file', '/healthz',
+  ]) {
+    const r = run(ok);
+    assert.equal(r.nexted, true, ok);
+  }
+});
