@@ -19,8 +19,12 @@ const watchlist = require('./watchlist');
 const library = require('./library');
 const settings = require('./settings');
 const smtp = require('./smtp');
-const { escapeHtml, emailShell, NAVY, MUTED } = require('./notify/emailkit');
+const { escapeHtml, emailShell, ctaRow, NAVY, MUTED } = require('./notify/emailkit');
 const coverstore = require('./coverstore');
+
+// Deep link into the admin PWA's Watchlist page (the approval queue). Opens in
+// the installed app on a phone when link-capturing is on, else in the browser.
+const APPROVAL_URL = `${(process.env.PUBLIC_BASE_URL || 'https://bookhunt.mooseflip.com').replace(/\/+$/, '')}/#/watchlist`;
 
 const TICK_MS = Number(process.env.LISTS_TICK_MS) || 3600000; // hourly wake; runs when the pull is due
 
@@ -251,6 +255,10 @@ function buildDigest(events) {
 
   const textParts = [];
   const bodyRows = [];
+  if (pending) {
+    textParts.push(`Review and approve: ${APPROVAL_URL}`);
+    bodyRows.push(ctaRow(APPROVAL_URL, `Review ${pending} book${pending === 1 ? '' : 's'}`));
+  }
   const attachments = [];
   for (const s of SECTIONS) {
     const evs = byType(s.type);
@@ -399,5 +407,5 @@ function start() {
 }
 
 module.exports = {
-  start, tick, run, decidePending, sendDigest, scheduleDigestSoon, buildDigest, classifyEntrant, operatorEmail,
+  APPROVAL_URL, start, tick, run, decidePending, sendDigest, scheduleDigestSoon, buildDigest, classifyEntrant, operatorEmail,
 };

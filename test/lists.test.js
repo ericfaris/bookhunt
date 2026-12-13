@@ -438,3 +438,13 @@ test('buildDigest: pending entrants get an "Awaiting your approval" section + su
   assert.ok(msg.subject.includes('1 awaiting approval'));
   assert.ok(msg.text.includes('Awaiting your approval'));
 });
+
+test('buildDigest: pending entrants carry a deep link to the Watchlist approval queue', () => {
+  const { APPROVAL_URL } = require('../src/listwatcher');
+  assert.ok(APPROVAL_URL.endsWith('/#/watchlist'));
+  const msg = buildDigest([{ type: 'pending', title: 'Held Book', author: 'A', list: 'NYT' }]);
+  assert.ok(msg.text.includes(APPROVAL_URL));
+  assert.ok(msg.html.includes(`href="${APPROVAL_URL}"`));
+  const none = buildDigest([{ type: 'added', title: 'X', author: 'A' }]);
+  assert.ok(!none.html.includes(APPROVAL_URL));
+});
