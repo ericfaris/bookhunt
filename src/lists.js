@@ -75,6 +75,8 @@ function expiredListWatches(watches, now, maxAgeMs = LIST_WATCH_MAX_AGE_MS) {
 //   snapshots: { <sourceId>: { pulledAt, entries: [{title, author}] } },
 //   seen: { <entryKey>: { at, list, disposition } },   // handled once, ever
 //   pendingEvents: [ { type, title, author, list, url, at } ],
+//   pending: { <entryKey>: { key, title, author, list, tag, queuedAt } },  // awaiting approve/deny
+//   intake: [ISO timestamps of entrants queued in the last 7d],           // weekly cap ledger
 //   lastRunAt }
 
 /** PURE: v1 state (snapshot key arrays "title|author", seen keyed the same)
@@ -104,9 +106,9 @@ function readState() {
   if (Object.keys(data).length) {
     // `backfill` was the removed one-time Most Read backfill's state — drop it.
     const { backfill: _removed, ...rest } = data;
-    return migrateState({ snapshots: {}, seen: {}, pendingEvents: [], lastRunAt: null, ...rest });
+    return migrateState({ snapshots: {}, seen: {}, pendingEvents: [], pending: {}, intake: [], lastRunAt: null, ...rest });
   }
-  return { v: 2, snapshots: {}, seen: {}, pendingEvents: [], lastRunAt: null };
+  return { v: 2, snapshots: {}, seen: {}, pendingEvents: [], pending: {}, intake: [], lastRunAt: null };
 }
 
 function writeState(state) {
@@ -130,7 +132,31 @@ function drainEvents() {
   return events;
 }
 
+// --- approval holding area ---------------------------------------------------
+
+const WEEK_MS = 7 * 24 * 3600 * 1000;
+
+/** PURE: how many entrants were queued within the rolling week ending `now`. */
+function intakeInWindow(intake, now = Date.now()) {
+  return (intake || []).filter((t) => now - Date.parse(t) < WEEK_MS).length;
+}
+
+/** PURE: drop intake stamps older than a week. */
+function pruneIntake(intake, now = Date.now()) {
+  return (intake || []).filter((t) => now - Date.parse(t) < WEEK_MS);
+}
+
+/** Entrants awaiting approval, oldest first. */
+function listPending() {
+  return Object.values(readState().pending || {})
+    .sort((a, b) => Date.parse(a.queuedAt) - Date.parse(b.queuedAt));
+}
+
 module.exports = {
+  WEEK_MS,
+  intakeInWindow,
+  pruneIntake,
+  listPending,
   LIST_TAGS,
   LIST_WATCH_MAX_AGE_MS,
   sources,

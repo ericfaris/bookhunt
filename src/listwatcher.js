@@ -2,10 +2,13 @@
 
 // Scheduler for the new-release list radar (issue #33). On its cadence it
 // pulls each NYT list, seeds a baseline on the first ever pull (silently — no
-// 60-book dump), and turns week-over-week NEW entrants into watchlist watches
-// (source: 'list'). The existing watcher then acquires them autonomously —
+// 60-book dump), and puts week-over-week NEW entrants into an approval HOLDING
+// AREA (lists.json `pending`). Nothing is watched or downloaded until the
+// operator approves it (decidePending); approval creates the watchlist watch
+// (source: 'list'). The existing watcher then acquires it autonomously —
 // verified download → Library, tagged — one per tick, so acquisition politeness
-// is inherited rather than reimplemented.
+// is inherited rather than reimplemented. Denied entrants are remembered
+// (seen) and never re-queued.
 //
 // Digesting: everything noteworthy (now watching / added to Library / found but
 // unverified / expired) is queued as an event in lists.json; each run drains
@@ -21,27 +24,21 @@ const coverstore = require('./coverstore');
 
 const TICK_MS = Number(process.env.LISTS_TICK_MS) || 3600000; // hourly wake; runs when the pull is due
 
-// Politeness backstop: the scraped Goodreads pages churn much faster than the
-// NYT lists, so unchecked accumulation could grow into a hundred daily forum
-// searches. Above this many ACTIVE list watches, new entrants are skipped
-// (recorded in the digest) rather than watched. This is the standing-pool
-// ceiling; the per-pull intake cap (settings.getListMaxPerRun) smooths how fast
-// the pool fills, so this can stay modest.
-const LIST_MAX_ACTIVE = Number(process.env.LIST_MAX_ACTIVE) || 40;
-
 function operatorEmail() {
   return smtp.operatorEmail(['LISTS_ALERT_EMAIL', 'WATCH_ALERT_EMAIL']);
 }
 
 /**
  * PURE: decide what to do with one not-yet-seen new entrant, given the current
- * counters. Ordering is the contract:
- *   'owned'     — already on the shelf; never watch (checked first).
- *   'skip-full' — standing watch pool is at the ceiling; hard stop (marked seen,
- *                 not retried).
- *   'defer'     — this pull's intake budget is spent; skip WITHOUT marking seen
+ * counters (`watchedThisRun`/`maxPerRun` are the rolling-week intake so far and
+ * the weekly cap). Ordering is the contract:
+ *   'owned'     — already on the shelf; never queue (checked first).
+ *   'skip-full' — standing pool is at the ceiling; hard stop (marked seen, not
+ *                 retried). The radar passes an infinite ceiling now that a
+ *                 human approves each book; kept for the pure contract.
+ *   'defer'     — the weekly intake budget is spent; skip WITHOUT marking seen
  *                 so the entrant is retried on the next pull.
- *   'watch'     — create the watch.
+ *   'watch'     — queue it for approval.
  */
 function classifyEntrant({ owned, activeCount, maxActive, watchedThisRun, maxPerRun }) {
   if (owned) return 'owned';
@@ -64,17 +61,15 @@ async function run({ force = false } = {}) {
     Date.now() - Date.parse(state.lastRunAt) >= settings.getListPullIntervalMs();
   if (!due) return { skipped: 'not due yet' };
 
-  const summary = { pulled: [], seeded: [], watching: [], owned: [], skipped: [], expired: [], errors: [] };
+  const summary = { pulled: [], seeded: [], pending: [], watching: [], owned: [], skipped: [], expired: [], errors: [] };
 
-  // Politeness cap counter — includes watches created earlier in this run so a
-  // burst across sources can't blow past the standing ceiling.
-  let activeListWatches = watchlist.readAll().filter((w) => w.source === 'list' && w.status === 'active').length;
-
-  // Per-pull intake cap: bound how many watches THIS run creates so a churny
-  // Goodreads reshuffle can't add a dozen at once. Overflow is recorded as
-  // 'skipped' (with reason) but NOT marked seen, so it's re-evaluated next pull.
-  const maxPerRun = settings.getListMaxPerRun();
-  let watchedThisRun = 0;
+  // Weekly intake cap: bound how many entrants are queued for approval in any
+  // rolling 7 days so a churny Goodreads reshuffle can't flood the queue.
+  // Overflow is recorded as 'skipped' (with reason) but NOT marked seen, so it's
+  // re-evaluated next pull.
+  const maxPerWeek = settings.getListMaxPerWeek();
+  state.intake = lists.pruneIntake(state.intake);
+  let queuedThisWeek = lists.intakeInWindow(state.intake);
 
   for (const source of lists.sources()) {
     if (!source.configured) continue;
@@ -105,58 +100,39 @@ async function run({ force = false } = {}) {
         if (state.seen[key]) continue;
         const decision = classifyEntrant({
           owned: library.ownsBook(entry),
-          activeCount: activeListWatches,
-          maxActive: LIST_MAX_ACTIVE,
-          watchedThisRun,
-          maxPerRun,
+          activeCount: 0,
+          maxActive: Infinity,
+          watchedThisRun: queuedThisWeek,
+          maxPerRun: maxPerWeek,
         });
         if (decision === 'owned') {
           state.seen[key] = { at: new Date().toISOString(), list: source.label, disposition: 'owned' };
           summary.owned.push(entry.title);
           continue;
         }
-        if (decision === 'skip-full') {
-          // Standing pool is full — skip permanently (mark seen). Freed by the
-          // 8-week expiry, but we don't retry a specific title after that.
-          state.seen[key] = { at: new Date().toISOString(), list: source.label, disposition: 'skipped' };
-          state.pendingEvents.push({
-            at: new Date().toISOString(), type: 'skipped', note: 'watch queue is full',
-            title: entry.title, author: entry.author, list: source.label,
-          });
-          summary.skipped.push(entry.title);
-          continue;
-        }
         if (decision === 'defer') {
-          // Daily intake budget spent. DON'T mark seen and DON'T let the snapshot
+          // Weekly intake budget spent. DON'T mark seen and DON'T let the snapshot
           // swallow it (deferredKeys, below) — so it re-surfaces as a new entrant
           // on the next pull and gets another shot at a slot.
           deferredKeys.add(key);
-          state.pendingEvents.push({
-            at: new Date().toISOString(), type: 'skipped', note: 'daily intake limit reached',
-            title: entry.title, author: entry.author, list: source.label,
-          });
+          // No digest event: it would repeat on every pull until a slot frees up.
           summary.skipped.push(entry.title);
           continue;
         }
-        try {
-          const watch = watchlist.add({ title: entry.title, author: entry.author, sort: 'newest' });
-          watchlist.update(watch.id, {
-            source: 'list',
-            listLabel: source.label,
-            tags: [...lists.LIST_TAGS, source.tag],
-          });
-          activeListWatches++;
-          watchedThisRun++;
-          state.seen[key] = { at: new Date().toISOString(), list: source.label, disposition: 'watching' };
-          state.pendingEvents.push({
-            at: new Date().toISOString(), type: 'watching',
-            title: entry.title, author: entry.author, list: source.label,
-          });
-          summary.watching.push(entry.title);
-        } catch (err) {
-          console.warn('[lists] could not watch "%s": %s', entry.title, err.message);
-          summary.errors.push({ list: source.label, error: `${entry.title}: ${err.message}` });
-        }
+        // Hold for approval — no watch, no download until the operator says so.
+        const now = new Date().toISOString();
+        state.pending[key] = {
+          key, title: entry.title, author: entry.author || '',
+          list: source.label, tag: source.tag, queuedAt: now,
+        };
+        state.intake.push(now);
+        queuedThisWeek++;
+        state.seen[key] = { at: now, list: source.label, disposition: 'pending' };
+        state.pendingEvents.push({
+          at: now, type: 'pending',
+          title: entry.title, author: entry.author, list: source.label,
+        });
+        summary.pending.push(entry.title);
       }
       // Persist the pull, but drop the entries we deferred so they re-surface as
       // new entrants next pull (see deferredKeys / the per-pull intake cap).
@@ -190,16 +166,60 @@ async function run({ force = false } = {}) {
   }
 
   console.log(
-    '[lists] run done — %d watching, %d owned, %d skipped, %d expired, digest %s',
-    summary.watching.length, summary.owned.length, summary.skipped.length, summary.expired.length,
+    '[lists] run done — %d queued for approval, %d owned, %d skipped, %d expired, digest %s',
+    summary.pending.length, summary.owned.length, summary.skipped.length, summary.expired.length,
     summary.digested ? 'sent' : 'not sent'
   );
   return summary;
 }
 
+// --- approval holding area ----------------------------------------------------
+
+/**
+ * Approve or deny held entrants. Approve → create the list-origin watch (the
+ * watcher then acquires it); deny → remember it as denied so it's never
+ * re-queued. Unknown keys are ignored (idempotent under double-clicks).
+ * Returns { approved, denied, owned, errors } title lists.
+ */
+function decidePending(action, keys) {
+  const state = lists.readState();
+  const out = { approved: [], denied: [], owned: [], errors: [] };
+  const now = new Date().toISOString();
+  for (const key of keys) {
+    const item = state.pending[key];
+    if (!item) continue;
+    if (action === 'deny') {
+      state.seen[key] = { at: now, list: item.list, disposition: 'denied' };
+      out.denied.push(item.title);
+    } else if (library.ownsBook(item)) {
+      state.seen[key] = { at: now, list: item.list, disposition: 'owned' };
+      out.owned.push(item.title);
+    } else {
+      try {
+        const watch = watchlist.add({ title: item.title, author: item.author, sort: 'newest' });
+        watchlist.update(watch.id, {
+          source: 'list',
+          listLabel: item.list,
+          tags: [...lists.LIST_TAGS, item.tag].filter(Boolean),
+        });
+        state.seen[key] = { at: now, list: item.list, disposition: 'watching' };
+        out.approved.push(item.title);
+      } catch (err) {
+        // Leave it in the queue so the operator can retry.
+        out.errors.push({ title: item.title, error: err.message });
+        continue;
+      }
+    }
+    delete state.pending[key];
+  }
+  lists.writeState(state);
+  return out;
+}
+
 // --- digest email ------------------------------------------------------------
 
 const SECTIONS = [
+  { type: 'pending', head: 'Awaiting your approval', line: (e) => `${e.title}${e.author ? ' — ' + e.author : ''} (${e.list})` },
   { type: 'added', head: 'Added to your Library', line: (e) => `${e.title}${e.author ? ' — ' + e.author : ''}` },
   { type: 'watching', head: 'Now watching — not yet available on Mobilism', line: (e) => `${e.title}${e.author ? ' — ' + e.author : ''} (${e.list})` },
   { type: 'unverified', head: 'Found but couldn’t verify — not added', line: (e) => `${e.title}${e.author ? ' — ' + e.author : ''}` },
@@ -209,7 +229,7 @@ const SECTIONS = [
 
 // Sections whose books get a cover thumbnail (the interesting ones); the
 // housekeeping sections (unverified/expired/skipped) stay as plain lists.
-const COVER_SECTIONS = new Set(['added', 'watching']);
+const COVER_SECTIONS = new Set(['pending', 'added', 'watching']);
 
 /** PURE: pending events → { subject, text, html, attachments } (null when
  *  nothing to say). Events may carry a `coverBuffer` (see sendDigest, which
@@ -221,8 +241,10 @@ function buildDigest(events) {
   if (!events || !events.length) return null;
   const added = byType('added').length;
   const watching = byType('watching').length;
+  const pending = byType('pending').length;
 
   const bits = [];
+  if (pending) bits.push(`${pending} awaiting approval`);
   if (added) bits.push(`${added} added`);
   if (watching) bits.push(`${watching} now watched`);
   const subject = `BookHunt new releases — ${bits.length ? bits.join(', ') : 'activity summary'}`;
@@ -377,5 +399,5 @@ function start() {
 }
 
 module.exports = {
-  start, tick, run, sendDigest, scheduleDigestSoon, buildDigest, classifyEntrant, operatorEmail,
+  start, tick, run, decidePending, sendDigest, scheduleDigestSoon, buildDigest, classifyEntrant, operatorEmail,
 };

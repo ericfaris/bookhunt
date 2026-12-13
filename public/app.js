@@ -1857,7 +1857,7 @@ $('#setTestBtn').addEventListener('click', sendTestEmail);
 $('#setWatchCadence').addEventListener('change', saveWatchCadence);
 $('#setListsEnabled').addEventListener('change', saveListsSettings);
 $('#setListCadence').addEventListener('change', saveListsSettings);
-$('#setListMaxPerRun').addEventListener('change', saveListsSettings);
+$('#setListMaxPerWeek').addEventListener('change', saveListsSettings);
 $('#setListsRun').addEventListener('click', runListsNow);
 
 // Reflect the saved cadence in the dropdown; add a one-off option if the stored
@@ -1938,12 +1938,12 @@ function renderListsSettings(s) {
     cadence.append(el('option', { value: hours }, `${hours} hours`));
   }
   cadence.value = hours;
-  const perRun = $('#setListMaxPerRun');
+  const perRun = $('#setListMaxPerWeek');
   if (perRun) {
     perRun.disabled = !conf;
-    const n = String((s.settings && s.settings.listMaxPerRun) || 10);
+    const n = String((s.settings && s.settings.listMaxPerWeek) || 20);
     if (![...perRun.options].some((o) => o.value === n)) {
-      perRun.append(el('option', { value: n }, `${n} books / check`));
+      perRun.append(el('option', { value: n }, `${n} books / week`));
     }
     perRun.value = n;
   }
@@ -1967,7 +1967,7 @@ async function saveListsSettings() {
       body: JSON.stringify({
         listsEnabled: $('#setListsEnabled').checked,
         listPullIntervalHours: Number($('#setListCadence').value),
-        listMaxPerRun: Number($('#setListMaxPerRun').value),
+        listMaxPerWeek: Number($('#setListMaxPerWeek').value),
       }),
     });
     if (!res.ok) throw new Error('Could not save');
@@ -1997,7 +1997,7 @@ async function runListsNow() {
     } else {
       const bits = [];
       if ((data.seeded || []).length) bits.push('baseline saved — new entrants tracked from next refresh');
-      if ((data.watching || []).length) bits.push(`now watching ${data.watching.length}`);
+      if ((data.pending || []).length) bits.push(`${data.pending.length} queued for approval`);
       if ((data.owned || []).length) bits.push(`${data.owned.length} already in your library`);
       if ((data.expired || []).length) bits.push(`${data.expired.length} expired`);
       if ((data.errors || []).length) bits.push(`${data.errors.length} error(s)`);
@@ -3017,12 +3017,65 @@ async function loadWatchlist() {
       for (const node of recipientCheckboxes(new Set())) addBox.append(node);
     }
     renderWatchlist(data.watches || []);
+    renderPending(data.pending || []);
   } catch (err) {
     if (seq !== watchlistLoadSeq) return; // a newer load superseded this one
     body.innerHTML = '';
     body.append(el('p', { className: 'reup-msg error' }, err.message || 'Could not load the watchlist.'));
   }
 }
+
+// --- Approval holding area (new-release radar) --------------------------------
+function renderPending(items) {
+  const panel = $('#pendingPanel');
+  panel.hidden = !items.length;
+  $('#pendingCount').textContent = String(items.length);
+  const ul = $('#pendingList');
+  ul.innerHTML = '';
+  for (const it of items) {
+    const approve = el('button', { type: 'button', className: 'primary-btn' }, 'Approve');
+    const deny = el('button', { type: 'button', className: 'ghost-btn' }, 'Deny');
+    approve.addEventListener('click', () => decidePending('approve', [it.key]));
+    deny.addEventListener('click', () => decidePending('deny', [it.key]));
+    ul.append(el('li', { className: 'pending-item' }, [
+      el('div', { className: 'pending-meta' }, [
+        el('strong', {}, it.title),
+        el('span', { className: 'hint' }, [it.author, it.list].filter(Boolean).join(' · ')),
+      ]),
+      el('div', { className: 'pending-actions' }, [approve, deny]),
+    ]));
+  }
+  pendingKeys = items.map((i) => i.key);
+}
+let pendingKeys = [];
+
+async function decidePending(action, keys) {
+  if (!keys.length) return;
+  for (const b of $('#pendingPanel').querySelectorAll('button')) b.disabled = true;
+  try {
+    const res = await fetch('/api/lists/pending/decide', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, keys }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not save');
+  } catch (err) {
+    $('#watchlistNotice').hidden = false;
+    $('#watchlistNotice').className = 'reup-msg error';
+    $('#watchlistNotice').textContent = err.message || 'Could not save';
+    return loadWatchlist();
+  }
+  await loadWatchlist(); // approved books appear as new watches
+}
+$('#pendingApproveAll').addEventListener('click', () => decidePending('approve', pendingKeys));
+$('#pendingDenyAll').addEventListener('click', async () => {
+  if (await confirmDialog({
+    title: `Deny all ${pendingKeys.length} waiting books?`,
+    message: "They won't be suggested again.",
+    confirmLabel: 'Deny all',
+    danger: true,
+  })) decidePending('deny', pendingKeys);
+});
 
 function watchStatusBadge(w) {
   const map = {

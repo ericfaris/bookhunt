@@ -45,15 +45,16 @@ router.get('/api/status', async (_req, res) => {
       watchMaxMin: settings.MAX_WATCH_MIN,
       listsEnabled: settings.getListsEnabled(),
       listPullIntervalHours: settings.getListPullIntervalHours(),
-      listMaxPerRun: settings.getListMaxPerRun(),
-      listPerRunMin: settings.MIN_LIST_PER_RUN,
-      listPerRunMax: settings.MAX_LIST_PER_RUN,
+      listMaxPerWeek: settings.getListMaxPerWeek(),
+      listPerWeekMin: settings.MIN_LIST_PER_WEEK,
+      listPerWeekMax: settings.MAX_LIST_PER_WEEK,
     },
     lists: (() => {
       const state = lists.readState();
       return {
         configured: lists.isConfigured(),
         lastRunAt: state.lastRunAt,
+        pending: lists.listPending().length,
         watching: watchlist.readAll().filter((w) => w.source === 'list' && w.status === 'active').length,
       };
     })(),
@@ -73,8 +74,8 @@ router.post('/api/settings', (req, res) => {
   if (body.listPullIntervalHours !== undefined) {
     out.listPullIntervalHours = settings.setListPullIntervalHours(body.listPullIntervalHours);
   }
-  if (body.listMaxPerRun !== undefined) {
-    out.listMaxPerRun = settings.setListMaxPerRun(body.listMaxPerRun);
+  if (body.listMaxPerWeek !== undefined) {
+    out.listMaxPerWeek = settings.setListMaxPerWeek(body.listMaxPerWeek);
   }
   res.json({ ok: true, settings: { watchCheckIntervalMin: settings.getWatchIntervalMin(), ...out } });
 });
@@ -89,6 +90,28 @@ router.post('/api/lists/run', async (_req, res) => {
     res.json({ ok: true, ...summary });
   } catch (err) {
     console.error('List run failed:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Approval holding area ---------------------------------------------------
+// New list entrants wait here for an explicit approve/deny before they become
+// watches (and so before anything is downloaded into the Library).
+router.get('/api/lists/pending', (_req, res) => {
+  res.json({ pending: lists.listPending() });
+});
+
+// Body: { action: 'approve' | 'deny', keys: [entryKey, ...] }
+router.post('/api/lists/pending/decide', (req, res) => {
+  const { action, keys } = req.body || {};
+  if (action !== 'approve' && action !== 'deny') return res.status(400).json({ error: 'action must be approve or deny' });
+  if (!Array.isArray(keys) || !keys.length || keys.length > 200 || keys.some((k) => typeof k !== 'string')) {
+    return res.status(400).json({ error: 'keys must be a non-empty array of strings' });
+  }
+  try {
+    res.json({ ok: true, ...listwatcher.decidePending(action, keys), pending: lists.listPending() });
+  } catch (err) {
+    console.error('Pending decide failed:', err);
     res.status(500).json({ error: err.message });
   }
 });

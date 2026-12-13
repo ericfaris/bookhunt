@@ -413,3 +413,28 @@ test('backfill removed: no exports, no Settings button, no digest section', () =
   const msg = buildDigest([{ type: 'backfill-done', count: 88 }]);
   assert.ok(!msg || !String(msg.html).includes('Backfill complete'));
 });
+
+// --- approval holding area ---------------------------------------------------
+
+test('intakeInWindow / pruneIntake: only the rolling week counts', () => {
+  const lists = require('../src/lists');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const day = 24 * 3600 * 1000;
+  const intake = [new Date(now - 8 * day).toISOString(), new Date(now - 6 * day).toISOString(), new Date(now - 1000).toISOString()];
+  assert.equal(lists.intakeInWindow(intake, now), 2);
+  assert.equal(lists.pruneIntake(intake, now).length, 2);
+});
+
+test('settings: weekly cap defaults to 20 and clamps', () => {
+  const settings = require('../src/settings');
+  assert.equal(settings.DEFAULT_LIST_PER_WEEK, 20);
+  assert.equal(settings.clampListPerWeek('junk'), 20);
+  assert.equal(settings.clampListPerWeek(0), settings.MIN_LIST_PER_WEEK);
+  assert.equal(settings.clampListPerWeek(9999), settings.MAX_LIST_PER_WEEK);
+});
+
+test('buildDigest: pending entrants get an "Awaiting your approval" section + subject', () => {
+  const msg = buildDigest([{ type: 'pending', title: 'Held Book', author: 'A', list: 'NYT' }]);
+  assert.ok(msg.subject.includes('1 awaiting approval'));
+  assert.ok(msg.text.includes('Awaiting your approval'));
+});

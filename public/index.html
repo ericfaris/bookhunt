@@ -162,6 +162,17 @@
         </div>
       </header>
       <div id="watchlistNotice" class="reup-msg warn" hidden></div>
+      <section id="pendingPanel" class="panel pending-panel" aria-labelledby="pendingHeading" hidden>
+        <div class="pending-head">
+          <h3 id="pendingHeading">Awaiting approval <span id="pendingCount" class="chip-count"></span></h3>
+          <div class="pending-bulk">
+            <button id="pendingApproveAll" type="button" class="primary-btn">Approve all</button>
+            <button id="pendingDenyAll" type="button" class="ghost-btn">Deny all</button>
+          </div>
+        </div>
+        <p class="hint">New bestseller-list books are held here. Approve to start watching and download; deny to skip for good.</p>
+        <ul id="pendingList" class="pending-list"></ul>
+      </section>
       <form id="watchForm" class="watch-form panel">
         <div class="watch-form-row">
           <label class="field-inline">Title<input id="watchTitle" type="text" placeholder="e.g. The Safe Room" autocomplete="off" /></label>
@@ -307,7 +318,7 @@
 
           <section class="set-section" id="set-radar">
             <h3>New-release radar</h3>
-            <p class="hint">Follows NYT bestseller, GMA Book Club and Goodreads popular fiction lists — automatically watches, downloads, and shelves new entrants, with a digest email when there's news.</p>
+            <p class="hint">Follows NYT bestseller, GMA Book Club and Goodreads popular fiction lists — holds new entrants for your approval, then watches, downloads and shelves the ones you approve, with a digest email when there's news.</p>
             <label class="set-toggle"><input id="setListsEnabled" type="checkbox" /> Watch bestseller lists</label>
             <div class="set-cadence">
               <label for="setListCadence">Check lists every</label>
@@ -319,16 +330,15 @@
               </select>
             </div>
             <div class="set-cadence">
-              <label for="setListMaxPerRun">Add at most</label>
-              <select id="setListMaxPerRun">
-                <option value="5">5 books / check</option>
-                <option value="10">10 books / check</option>
-                <option value="15">15 books / check</option>
-                <option value="25">25 books / check</option>
-                <option value="50">50 books / check</option>
+              <label for="setListMaxPerWeek">Queue at most</label>
+              <select id="setListMaxPerWeek">
+                <option value="10">10 books / week</option>
+                <option value="20">20 books / week</option>
+                <option value="30">30 books / week</option>
+                <option value="50">50 books / week</option>
               </select>
             </div>
-            <p class="hint">Caps how many new books each check adds to your watchlist, so a busy list can't flood it — the rest carry over to the next check.</p>
+            <p class="hint">Caps how many new books enter the approval queue per rolling week. Nothing is watched or downloaded until you approve it on the Watchlist page.</p>
             <div class="set-lists-row">
               <button id="setListsRun" class="ghost-btn" type="button">⟳ Check lists now</button>
               <span id="setListsStatus" class="hint"></span>

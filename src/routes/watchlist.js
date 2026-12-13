@@ -10,6 +10,7 @@ const notify = require('../notify');
 const library = require('../library');
 const watchlist = require('../watchlist');
 const watcher = require('../watcher');
+const lists = require('../lists');
 
 const router = express.Router();
 
@@ -31,6 +32,7 @@ router.get('/api/watchlist', (_req, res) => {
     emailReady: notify.listChannels().some((c) => c.id === 'email' && c.configured),
     notifyTo: watcher.operatorEmail() || null,
     maxDownloadMisses: watcher.MAX_DOWNLOAD_MISSES,
+    pending: lists.listPending(),
     // For relating recipients to a watch (id, name, whether they have a Kindle).
     recipients: recipients.readAll().map((r) => ({ id: r.id, name: r.name, hasKindle: !!r.kindleEmail })),
   });

@@ -1558,3 +1558,11 @@ body.mega-open { overflow: hidden; }
 .lib-upload { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0 0 0.75rem; }
 .lib-upload .hint { margin: 0; }
 .lib-desc { margin: 0 0 0.5rem; color: var(--text-dim); font-size: 0.9rem; line-height: 1.45; max-width: 60ch; }
+
+/* Approval holding area (new-release radar) */
+.pending-panel { margin-bottom: var(--space-5); }
+.pending-head { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
+.pending-bulk, .pending-actions { display: flex; gap: var(--space-2); }
+.pending-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-2); }
+.pending-item { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.pending-meta { display: grid; gap: 2px; min-width: 0; }

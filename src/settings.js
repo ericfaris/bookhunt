@@ -93,30 +93,29 @@ function setListPullIntervalHours(v) {
   return hours;
 }
 
-// Per-pull intake cap. The Goodreads genre pages churn far faster than the NYT
-// lists, so a single daily pull can surface a dozen+ "new" entrants at once.
-// This bounds how many watches ONE pull creates; because pulls are daily by
-// default it is effectively a per-day cap. Overflow isn't lost — leftover
-// entrants are re-evaluated on the next pull (and noted in the digest).
-const MIN_LIST_PER_RUN = 1;
-const MAX_LIST_PER_RUN = 200; // matches the watchlist ceiling — an escape hatch, not a real limit
-const DEFAULT_LIST_PER_RUN = Number(process.env.LIST_MAX_PER_RUN) || 10;
+// Weekly intake cap. The radar queues new list entrants into the approval
+// holding area (see lists.js `pending`); this bounds how many it queues in any
+// rolling 7 days so a churny Goodreads reshuffle can't flood the queue.
+// Overflow isn't lost — leftover entrants are re-evaluated on the next pull.
+const MIN_LIST_PER_WEEK = 1;
+const MAX_LIST_PER_WEEK = 100;
+const DEFAULT_LIST_PER_WEEK = Number(process.env.LIST_MAX_PER_WEEK) || 20;
 
-/** PURE: clamp arbitrary input to a valid per-pull intake cap. */
-function clampListPerRun(v, fallback = DEFAULT_LIST_PER_RUN) {
+/** PURE: clamp arbitrary input to a valid weekly intake cap. */
+function clampListPerWeek(v, fallback = DEFAULT_LIST_PER_WEEK) {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
-  return Math.min(MAX_LIST_PER_RUN, Math.max(MIN_LIST_PER_RUN, Math.round(n)));
+  return Math.min(MAX_LIST_PER_WEEK, Math.max(MIN_LIST_PER_WEEK, Math.round(n)));
 }
 
-function getListMaxPerRun() {
-  return clampListPerRun(readAll().listMaxPerRun, DEFAULT_LIST_PER_RUN);
+function getListMaxPerWeek() {
+  return clampListPerWeek(readAll().listMaxPerWeek, DEFAULT_LIST_PER_WEEK);
 }
 
-function setListMaxPerRun(v) {
-  const n = clampListPerRun(v);
+function setListMaxPerWeek(v) {
+  const n = clampListPerWeek(v);
   const all = readAll();
-  all.listMaxPerRun = n;
+  all.listMaxPerWeek = n;
   writeAll(all);
   return n;
 }
@@ -130,19 +129,19 @@ module.exports = {
   getListPullIntervalHours,
   getListPullIntervalMs,
   setListPullIntervalHours,
-  getListMaxPerRun,
-  setListMaxPerRun,
+  getListMaxPerWeek,
+  setListMaxPerWeek,
   // exported for unit tests + UI bounds
   clampWatchMinutes,
   clampListHours,
-  clampListPerRun,
+  clampListPerWeek,
   MIN_WATCH_MIN,
   MAX_WATCH_MIN,
   DEFAULT_WATCH_MIN,
   MIN_LIST_HOURS,
   MAX_LIST_HOURS,
   DEFAULT_LIST_HOURS,
-  MIN_LIST_PER_RUN,
-  MAX_LIST_PER_RUN,
-  DEFAULT_LIST_PER_RUN,
+  MIN_LIST_PER_WEEK,
+  MAX_LIST_PER_WEEK,
+  DEFAULT_LIST_PER_WEEK,
 };
