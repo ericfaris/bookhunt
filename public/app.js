@@ -3037,7 +3037,12 @@ function renderPending(items) {
     const deny = el('button', { type: 'button', className: 'ghost-btn' }, 'Deny');
     approve.addEventListener('click', () => decidePending('approve', [it.key]));
     deny.addEventListener('click', () => decidePending('deny', [it.key]));
+    const cover = el('img', {
+      className: 'pending-cover', src: lookupCoverUrl(it.title, it.author),
+      alt: `Cover of ${it.title}`, loading: 'lazy', width: 96, height: 144,
+    });
     ul.append(el('li', { className: 'pending-item' }, [
+      cover,
       el('div', { className: 'pending-meta' }, [
         el('strong', {}, it.title),
         el('span', { className: 'hint' }, [it.author, it.list].filter(Boolean).join(' · ')),
