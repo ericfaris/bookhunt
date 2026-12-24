@@ -20,7 +20,7 @@
     "http-proxy": "^1.18.1",
     "mongodb": "^8.0.0",
     "node-unrar-js": "^2.0.2",
-    "nodemailer": "^10.0.0",
+    "nodemailer": "^11.0.0",
     "playwright": "^1.62.1",
     "sharp": "^0.35.5"
   },
